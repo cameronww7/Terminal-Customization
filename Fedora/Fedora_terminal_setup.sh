@@ -109,6 +109,133 @@ dnf_install() {
     sudo dnf install -y "$pkg"
 }
 
+# Every fetch below goes through these. Defined once and expanded at each call
+# site so there's one place to change the retry policy. -f matters more than it
+# looks: without it curl happily writes an HTML error page to disk and exits 0,
+# which is how a 404 turns into a "successful" install of a broken file.
+CURL_OPTS=(-fsSL --retry 3 --retry-delay 2 --retry-connrefused --connect-timeout 15 --max-time 300)
+
+# Anything downloaded mid-run lands in here, and the EXIT trap removes it
+# whether the run finishes, fails, or gets Ctrl-C'd. Both lines are at the top
+# level on purpose - creating or registering this inside a function or a $( )
+# subshell is how cleanup handlers end up silently never firing.
+TMP_DIR="$(mktemp -d)"
+cleanup() {
+    rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+
+# Downloads oh-my-posh and verifies it against the checksum its own release
+# publishes, BEFORE making it executable.
+#
+# Oh My Posh's documented Linux install route is:
+#
+#     curl -s https://ohmyposh.dev/install.sh | bash -s
+#
+# This script deliberately doesn't use it, for two reasons that were checked
+# rather than assumed. First, that installer does no verification of any kind -
+# read it and you'll find it curls posh-linux-$arch straight to disk, chmod
+# +x's it, and never looks at a checksum or a signature. Second, piping a
+# remote script into a shell means the code you reviewed and the code that runs
+# are never guaranteed to be the same file. Linux-System-Setup (the sibling
+# repo that clones this one) pipes nothing into a shell, and this keeps the two
+# consistent.
+#
+# What it costs: this is ~30 lines instead of one, and it has to know the
+# release asset naming. What it buys: the artifacts are the same first-party
+# files from the same GitHub release, and a corrupted or substituted download
+# is caught before anything executes.
+#
+# Worth being precise about the limit of this check: it verifies the binary
+# against the release's own checksums.txt, both fetched over TLS from GitHub.
+# It does not independently verify who produced that manifest. The release also
+# ships checksums.txt.sig for that, which would need cosign and a pinned
+# identity; that's a bigger dependency than this script wants to carry.
+install_oh_my_posh() {
+    local arch
+    case "$(uname -m)" in
+        x86_64)        arch="amd64" ;;
+        aarch64|arm64) arch="arm64" ;;
+        armv*)         arch="arm"   ;;
+        *)
+            printf ' [x] No oh-my-posh build is published for %s.\n' "$(uname -m)" >&2
+            return 1
+            ;;
+    esac
+
+    # Declared and assigned separately, not `local version="$(...)"`: `local`
+    # is itself a command, so it swallows the exit status of the substitution
+    # and a failed curl here would sail straight past `set -e`.
+    local version
+    version="$(curl "${CURL_OPTS[@]}" https://cdn.ohmyposh.dev/releases/latest/version.txt)"
+    # version.txt already carries the leading "v" (e.g. "v33.4.2"). Don't add a
+    # second one - ".../download/vv33.4.2/..." is a 404.
+    if [[ -z "$version" ]]; then
+        printf ' [x] Could not resolve the latest oh-my-posh version.\n' >&2
+        return 1
+    fi
+
+    # The guard checks the installed *version*, not just whether the binary
+    # exists. A presence-only check would make every future release a silent
+    # no-op, which is exactly how an install drifts years out of date while
+    # looking fine.
+    local current=""
+    if command -v oh-my-posh >/dev/null 2>&1; then
+        current="$(oh-my-posh --version 2>/dev/null || true)"
+    fi
+    if [[ "v$current" == "$version" ]]; then
+        printf '   [=] oh-my-posh %s already installed\n' "$current"
+        return 0
+    fi
+
+    # Mirror oh-my-posh's own installer precedence: ~/bin if you already have
+    # one, otherwise ~/.local/bin. The .zshrc this script deploys puts both on
+    # PATH, so either works.
+    local install_dir="$HOME/.local/bin"
+    [[ -d "$HOME/bin" ]] && install_dir="$HOME/bin"
+    mkdir -p "$install_dir"
+
+    local asset="posh-linux-${arch}"
+    local base="https://github.com/JanDeDobbeleer/oh-my-posh/releases/download/${version}"
+
+    if [[ -n "$current" ]]; then
+        printf '   [+] updating oh-my-posh %s -> %s\n' "$current" "${version#v}"
+    else
+        printf '   [+] installing oh-my-posh %s\n' "${version#v}"
+    fi
+
+    curl "${CURL_OPTS[@]}" -o "$TMP_DIR/$asset" "$base/$asset"
+    curl "${CURL_OPTS[@]}" -o "$TMP_DIR/checksums.txt" "$base/checksums.txt"
+
+    # Exact field match rather than a grep pattern: "posh-linux-arm" is a
+    # prefix of "posh-linux-arm64", so a loose match would happily verify the
+    # wrong file on 32-bit ARM.
+    local expected
+    expected="$(awk -v want="$asset" '$2 == want { print $1 }' "$TMP_DIR/checksums.txt")"
+    local actual
+    actual="$(sha256sum "$TMP_DIR/$asset" | awk '{ print $1 }')"
+
+    if [[ -z "$expected" ]]; then
+        printf ' [x] %s has no entry in the release checksums - refusing to install it.\n' "$asset" >&2
+        return 1
+    fi
+    if [[ "$expected" != "$actual" ]]; then
+        printf ' [x] Checksum mismatch for %s - refusing to install it.\n' "$asset" >&2
+        printf ' [x]   expected %s\n' "$expected" >&2
+        printf ' [x]   got      %s\n' "$actual" >&2
+        return 1
+    fi
+
+    # Only now, after the checksum matched, does this become an executable on
+    # your PATH. install(1) sets the mode as it copies, so there's never a
+    # moment where an unverified file is sitting there executable.
+    install -m 0755 "$TMP_DIR/$asset" "$install_dir/oh-my-posh"
+    printf '   [+] verified and installed to %s/oh-my-posh\n' "$install_dir"
+
+    # Make it visible to the rest of this run (the font install below needs it).
+    export PATH="$install_dir:$PATH"
+}
+
 
 # --- Update package lists -----------------------------------------------------
 section "dnf check-update"
@@ -184,9 +311,13 @@ fi
 
 
 # --- Install Oh My Posh (the prompt engine) + its font -----------------------
+# See install_oh_my_posh() above for why this doesn't use the vendor's
+# curl-pipe-bash one-liner. One practical side benefit: the vendor installer
+# needs unzip and realpath present (it downloads a themes.zip this repo never
+# uses), and a run on a clean Ubuntu container died on exactly that. Fetching
+# just the binary has no such dependency.
 section "Oh My Posh"
-curl -s https://ohmyposh.dev/install.sh | bash -s
-export PATH="$HOME/.local/bin:$PATH"
+install_oh_my_posh
 
 section "FiraCode Nerd Font Mono"
 oh-my-posh font install FiraCode
