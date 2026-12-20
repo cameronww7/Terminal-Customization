@@ -143,6 +143,14 @@ export PATH=$PATH:/usr/local/go/bin
 
 # ***** Oh My Posh prompt (must load last) *****
 # ---------------------------------------
-export PATH="$HOME/.local/bin:$PATH"
+# oh-my-posh gets installed to ~/.local/bin (or ~/bin, if you already have
+# one - the setup script checks in that order). Neither is on zsh's PATH by
+# default, and that catches people out: on Fedora the thing that normally
+# adds them is ~/.bashrc (lines 9-11 of the stock skel copy), which only
+# bash reads. zsh reads .zshenv/.zprofile/.zshrc and never looks at it.
+# Without these two lines, the `oh-my-posh init` call right below dies with
+# "command not found" and you get no prompt at all.
+[[ -d "$HOME/bin" ]] && export PATH="$HOME/bin:$PATH"
+[[ -d "$HOME/.local/bin" ]] && export PATH="$HOME/.local/bin:$PATH"
 eval "$(oh-my-posh init zsh --config ~/.config/oh-my-posh/terminal-customization.omp.json)"
 # ---------------------------------------
