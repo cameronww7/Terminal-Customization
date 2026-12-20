@@ -116,6 +116,45 @@ apt_install() {
     sudo apt-get install -y "$pkg"
 }
 
+# Copies a file from the repo into place without ever silently destroying one
+# you've edited. Three outcomes, each of them reported:
+#   - target is byte-identical to the repo copy -> left alone
+#   - target differs                            -> copied to
+#                                                  <target>.bak.<timestamp>,
+#                                                  then replaced
+#   - target doesn't exist yet                  -> just deployed
+#
+# This used to be a bare `cp`. If you'd tweaked an alias in ~/.zshrc, the next
+# setup or manual_update run overwrote it with no warning and no way back -
+# and since manual_update.sh is meant to be run routinely, that's a file people
+# lose edits to repeatedly rather than once.
+deploy_file() {
+    local src="$1"
+    local dest="$2"
+
+    if [[ ! -f "$src" ]]; then
+        printf ' [x] Missing repo file: %s\n' "$src" >&2
+        return 1
+    fi
+
+    if [[ -f "$dest" ]] && cmp -s "$src" "$dest"; then
+        printf '   [=] %s already matches the repo copy\n' "$dest"
+        return 0
+    fi
+
+    if [[ -f "$dest" ]]; then
+        # Declared then assigned, so a failing date can't hide behind `local`.
+        local backup
+        backup="${dest}.bak.$(date +%Y%m%d-%H%M%S)"
+        cp -p "$dest" "$backup"
+        printf '   [!] %s differs from the repo copy\n' "$dest"
+        printf '       backed up -> %s\n' "$backup"
+    fi
+
+    cp "$src" "$dest"
+    printf '   [+] deployed %s\n' "$dest"
+}
+
 # Every fetch below goes through these. Defined once and expanded at each call
 # site so there's one place to change the retry policy. -f matters more than it
 # looks: without it curl happily writes an HTML error page to disk and exits 0,
@@ -323,15 +362,20 @@ oh-my-posh font install FiraCode
 
 # --- Deploy the shared prompt config + its helper scripts --------------------
 section "Shared Oh My Posh config"
-mkdir -p ~/.config/oh-my-posh/scripts
-cp "$REPO_ROOT/shared/omp/terminal-customization.omp.json" ~/.config/oh-my-posh/
-cp "$REPO_ROOT/shared/omp/scripts/"*.sh ~/.config/oh-my-posh/scripts/
-chmod +x ~/.config/oh-my-posh/scripts/*.sh
+mkdir -p "$HOME/.config/oh-my-posh/scripts"
+deploy_file "$REPO_ROOT/shared/omp/terminal-customization.omp.json" \
+            "$HOME/.config/oh-my-posh/terminal-customization.omp.json"
+for segment_script in "$REPO_ROOT/shared/omp/scripts/"*.sh; do
+    deploy_file "$segment_script" "$HOME/.config/oh-my-posh/scripts/$(basename "$segment_script")"
+done
+# The repo copies are mode 644 - git isn't tracking them as executable - but
+# oh-my-posh runs them through `sh -c`, so they need the execute bit here.
+chmod +x "$HOME"/.config/oh-my-posh/scripts/*.sh
 
 # --- Deploy your .zshrc and .tmux.conf ---------------------------------------
 section "Dotfiles"
-cp "$REPO_ROOT/Mint/.zshrc" ~/.zshrc
-cp "$REPO_ROOT/Mint/.tmux.conf" ~/.tmux.conf
+deploy_file "$REPO_ROOT/Mint/.zshrc" "$HOME/.zshrc"
+deploy_file "$REPO_ROOT/Mint/.tmux.conf" "$HOME/.tmux.conf"
 
 # Zinit itself isn't installed here - it clones and bootstraps itself
 # automatically the first time .zshrc gets sourced (see the top of Mint/.zshrc).
