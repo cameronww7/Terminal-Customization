@@ -55,6 +55,15 @@ PowerShell can't read this Linux-side config live, and the VPN IP and wifi segme
 
 If you change `omp/terminal-customization.omp.json`, the Windows copy will quietly drift out of sync. There's no automation watching for that. You have to manually port any relevant change into `Windows/terminal-customization.omp.json` yourself.
 
+This isn't hypothetical - it already happened once. The git segment's `native_fallback` property was added here in `69f64dd` and never ported, so the Windows prompt went without it for months. It's synced now. If you want to check for drift yourself, diff the two files with the segments Windows deliberately drops (VPN IP, wifi) filtered out:
+
+```bash
+diff <(python3 -m json.tool shared/omp/terminal-customization.omp.json) \
+     <(python3 -m json.tool Windows/terminal-customization.omp.json)
+```
+
+Two differences in that output are deliberate, not drift: Windows uses Oh My Posh's built-in `os` segment instead of shelling out to `os_icon.sh` (no `/etc/os-release` to read), and the right-hand block's background colors restart the gradient because it only has two segments instead of four.
+
 ## Making a change here
 
 1. Edit `omp/terminal-customization.omp.json` (or the scripts) in this folder.
