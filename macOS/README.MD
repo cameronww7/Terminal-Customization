@@ -60,8 +60,7 @@ cd ~/Terminal-Customization/macOS/
 ./manual_update.sh
 ```
 
-This pulls the latest version of the repo, updates every Zinit plugin, and copies your
-`.zshrc`, `.tmux.conf`, and the shared prompt config back into place.
+This pulls the latest version of the repo, re-deploys your `.zshrc`, `.tmux.conf` and the shared prompt config, updates every Zinit plugin, updates Oh My Posh itself, and installs the Nerd Font if it's gone missing. If your live `~/.zshrc` differs from the repo's, it's backed up to `~/.zshrc.bak.<timestamp>` before being replaced, and the path is printed. See [`../UPDATING.md`](../UPDATING.md) for the full picture.
 
 ## If something's not working
 

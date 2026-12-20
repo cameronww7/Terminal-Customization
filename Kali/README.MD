@@ -9,7 +9,7 @@ The stack is [Zinit](https://github.com/zdharma-continuum/zinit) as the plugin m
 | Feature | What it does |
 |---|---|
 | 🟢 `TryHard3r` | A nameplate segment, neon green, on the left of every prompt |
-| 🔌 VPN IP | Shows your `tun0` IP the moment you connect to a lab or VPN, `No-VPN` when you're not |
+| 🔌 VPN IP | Shows your `tun0` IP the moment you connect to a lab or VPN. When you're not on one the segment hides itself entirely, diamonds and all, rather than sitting there as a placeholder |
 | 📶 Network status | Wifi signal strength when you're on wifi, `WIRED` when you're plugged in over ethernet |
 | 🎩 Distro icon | Shows Kali's own icon, not a generic penguin, and it's accurate even under WSL |
 | ⚡ `zsh-autosuggestions` | Ghost-text completion pulled from your history as you type |
@@ -27,8 +27,13 @@ The stack is [Zinit](https://github.com/zdharma-continuum/zinit) as the plugin m
 ## Installing it
 
 ```bash
+# hand /opt to yourself once, rather than cloning into it as root - a clone
+# made with `sudo git clone` is owned by root, and manual_update.sh then
+# can't git pull it
+sudo install -d -m 2775 -o "$USER" -g "$(id -gn)" /opt
+
 # clone the repo
-sudo git clone https://github.com/cameronww7/Terminal-Customization /opt/Terminal-Customization/
+git clone https://github.com/cameronww7/Terminal-Customization /opt/Terminal-Customization/
 cd /opt/Terminal-Customization/Kali/
 
 # run the setup script as yourself, not with sudo
@@ -51,12 +56,12 @@ cd /opt/Terminal-Customization/Kali/
 ./manual_update.sh
 ```
 
-This pulls the latest version of the repo, updates every Zinit plugin, and copies your `.zshrc`, `.tmux.conf`, and the shared prompt config back into place.
+This pulls the latest version of the repo, re-deploys your `.zshrc`, `.tmux.conf` and the shared prompt config, updates every Zinit plugin, updates Oh My Posh itself, and installs the Nerd Font if it's gone missing. If your live `~/.zshrc` differs from the repo's, it's backed up to `~/.zshrc.bak.<timestamp>` before being replaced, and the path is printed. See [`../UPDATING.md`](../UPDATING.md) for the full picture.
 
 ## If something's not working
 
 - **Prompt shows boxes or question marks instead of icons.** Your terminal profile isn't actually using FiraCode Nerd Font Mono yet. Set it in terminator's profile preferences and reopen the tab.
-- **VPN segment always says `No-VPN`.** That's correct as long as `tun0` doesn't exist. It only lights up once you've connected to something (OpenVPN, etc.) that actually brings up a `tun0` interface.
+- **VPN segment isn't showing at all.** That's correct as long as `tun0` doesn't exist. `vpn_ip.sh` prints nothing when there's no VPN up, and Oh My Posh hides any segment whose rendered text comes out blank, so the whole pill disappears instead of showing a placeholder. It appears the moment something (OpenVPN, etc.) brings up a `tun0` interface.
 - **Network status shows `--`.** No `nmcli` or `iw` found, and no wired connection detected either. If you think you should be connected, check `ip a` to see what interface is actually up.
 - **`zinit: command not found`.** Open a new terminal tab or window. Zinit only becomes available after `.zshrc` has been sourced at least once.
 - **A `zinit snippet OMZP::<name>` line fails with `curl: (22) ... 404`.** That plugin isn't actually bundled in the Oh My Zsh repo. Some well-known "Oh My Zsh plugins" like `zsh-completions` are really third-party repos people used to install by hand. Check the [ohmyzsh/ohmyzsh `plugins/` folder](https://github.com/ohmyzsh/ohmyzsh/tree/master/plugins) to see if it's really there. If it's not, load it with `zinit light <github-user>/<repo>` instead of `zinit snippet OMZP::<name>`.

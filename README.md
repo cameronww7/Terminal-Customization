@@ -54,14 +54,23 @@ Kali, Mint, Fedora, and macOS each have their own `.zshrc` (different package ma
 Every Kali/Mint/Fedora install works the same way, just swap in your OS folder:
 
 ```bash
-sudo git clone https://github.com/cameronww7/Terminal-Customization /opt/Terminal-Customization/
+# Hand /opt to yourself once, instead of cloning into it as root. A clone made
+# with `sudo git clone` is owned by root, and `manual_update.sh` then can't
+# `git pull` it - which is a confusing permission error months later rather
+# than an obvious one now. This is also exactly what Linux-System-Setup does
+# to /opt, so the two repos agree.
+sudo install -d -m 2775 -o "$USER" -g "$(id -gn)" /opt
+
+git clone https://github.com/cameronww7/Terminal-Customization /opt/Terminal-Customization/
 cd /opt/Terminal-Customization/<Kali|Mint|Fedora>/
 chmod +x <distro>_terminal_setup.sh
 ./<distro>_terminal_setup.sh   # don't run this with sudo, it calls sudo itself when it needs to
 exec zsh
 ```
 
-macOS follows the same shape, just without the `sudo git clone` (no `/opt` convention on Mac) - see [`macOS/README.md`](macOS/README.md) for the exact steps.
+The setup scripts refuse to run as root, check they're on the distro they're written for before touching anything, and are safe to re-run: every step checks whether it's already done, and a failure reports which section and line it died in.
+
+macOS follows the same shape, just cloned into `$HOME` instead (there's no `/opt` convention on Mac) - see [`macOS/README.MD`](macOS/README.MD) for the exact steps.
 
 After that, set your terminal's font to **FiraCode Nerd Font Mono** (the script installs it for you) so the icons actually render instead of showing empty boxes. Each OS folder above has the full walkthrough plus troubleshooting if something doesn't look right.
 
@@ -69,11 +78,39 @@ Windows doesn't need the git-clone dance. See [`Windows/README.md`](Windows/READ
 
 ## Keeping it updated
 
-Each OS folder has a `manual_update.sh` that pulls the latest version of this repo, updates your Zinit plugins, and re-copies your `.zshrc`, `.tmux.conf`, and the shared prompt config so your live setup matches what's in the repo.
+Each OS folder has a `manual_update.sh` that pulls the latest version of this repo, re-deploys your `.zshrc`, `.tmux.conf` and the shared prompt config, updates your Zinit plugins, updates Oh My Posh itself, and installs the Nerd Font if it's missing.
+
+It won't overwrite a config you've edited without telling you: if your live `~/.zshrc` differs from the repo's, it gets copied to `~/.zshrc.bak.<timestamp>` first and the path is printed.
+
+See [`UPDATING.md`](UPDATING.md) for what each route actually covers, what it deliberately leaves alone, and how to put it on a systemd timer.
+
+## How things get installed
+
+Worth stating plainly, because this repo and [Linux-System-Setup](https://github.com/cameronww7/Linux-System-Setup) make the same promise and it would be easy to break it here.
+
+Oh My Posh publishes exactly one documented Linux install route: `curl -s https://ohmyposh.dev/install.sh | bash -s`. That script does no verification at all - read it and you'll find it downloads a binary straight to disk, marks it executable, and never checks a checksum or a signature.
+
+So the Linux setup scripts don't use it. They fetch the same first-party binary from the same GitHub release, check it against the `checksums.txt` that release publishes, and only make it executable after the checksum matches. Nothing in this repo is piped into a shell.
+
+To be precise about what that does and doesn't buy: it verifies the binary against the release's own manifest, both over TLS from GitHub. It doesn't independently verify who produced that manifest - the `.sig` for that exists, but checking it needs `cosign` and a pinned identity, which is a bigger dependency than these scripts carry. One exception is called out in the code and worth knowing about: `lsd` on Mint 21, which publishes no checksums of any kind, so its fallback `.deb` is TLS-trust only.
+
+macOS uses `brew` and Windows uses `winget` - both the vendor's own documented routes, both verifying what they download.
+
+## What it looks like
+
+![Windows Terminal](Terminal-Image-Previews/Windows-Terminal.png)
+
+![Fedora under WSL](Terminal-Image-Previews/Windows-WSL-Fedora-Terminal.png)
+
+## Also in here
+
+[`Claude-Statusline/`](Claude-Statusline/Claude-Statusline-Prompt.md) isn't part of the shell setup. It's the prompt I use to regenerate a matching Matrix-green status line for Claude Code, so the editor and the terminal look like the same machine. There's an example screenshot next to it.
 
 ## A bit of history
 
-`Terminal_Photo.PNG` in the repo root is a screenshot from the original 2021 setup, back when this ran Oh My Zsh and Powerlevel9k. The prompt looks pretty different now. This repo went through a full rebuild from Oh My Zsh/Powerlevel9k-10k over to Zinit/Oh My Posh, and picked up a handful of real bug fixes along the way (some of them from the very install scripts this README describes, found while actually running them).
+This started in 2021 on Oh My Zsh with Powerlevel9k, and went through a full rebuild over to Zinit/Oh My Posh. It picked up a handful of real bug fixes along the way, some of them in the very install scripts this README describes, found by actually running them - the most recent being that Kali and Mint installed Oh My Posh to a directory their own `.zshrc` never put on `PATH`, so the prompt silently never loaded.
+
+(The old `Terminal_Photo.PNG` screenshot this section used to point at was deleted back in `d586e7a`. The README kept citing it for months regardless, which is its own small lesson about docs drifting from the repo.)
 
 ## License
 

@@ -37,7 +37,7 @@ macOS 15 Sequoia's Local Network privacy feature, confirmed via multiple indepen
 reports - it can return "not associated" even while genuinely connected until the
 terminal app is granted Local Network access in System Settings. The script still
 fails soft when that happens (shows `--`/`WIRED` instead of the SSID, doesn't break),
-see [`macOS/README.md`](../macOS/README.md) for the fix. The VPN branch checks
+see [`macOS/README.MD`](../macOS/README.MD) for the fix. The VPN branch checks
 `scutil --nc list` first (the authoritative source for any VPN profile set up through
 System Settings → VPN), then falls back to scanning `utun` interfaces for one with a
 real IPv4 address, to catch third-party VPN apps like WireGuard or Tailscale that
@@ -47,7 +47,7 @@ features (Continuity/Handoff, iCloud Private Relay).
 
 These branches were built from documented macOS behavior, not verified on real
 hardware - there's no Mac available in the environment they were written in. See
-[`macOS/README.md`](../macOS/README.md) for the current troubleshooting notes.
+[`macOS/README.MD`](../macOS/README.MD) for the current troubleshooting notes.
 
 ## The Windows exception
 
