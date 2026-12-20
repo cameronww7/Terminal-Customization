@@ -222,24 +222,40 @@ install_oh_my_posh() {
         return 1
     fi
 
-    # The guard checks the installed *version*, not just whether the binary
-    # exists. A presence-only check would make every future release a silent
-    # no-op, which is exactly how an install drifts years out of date while
-    # looking fine.
-    local current=""
+    # Find an existing install by looking where it would actually be, not just
+    # by asking PATH. This matters: on a fresh box ~/.local/bin usually isn't
+    # on PATH yet (the same gap the deployed .zshrc fixes), so a PATH-only
+    # check reports "not installed" on every single run and re-downloads 14MB
+    # each time. Caught by running the setup script twice in a container and
+    # noticing this was the one step that never said "already installed".
+    #
+    # Default target mirrors oh-my-posh's own installer precedence: ~/bin if
+    # you already have one, otherwise ~/.local/bin.
+    local install_dir="$HOME/.local/bin"
+    [[ -d "$HOME/bin" ]] && install_dir="$HOME/bin"
+
+    local existing=""
     if command -v oh-my-posh >/dev/null 2>&1; then
-        current="$(oh-my-posh --version 2>/dev/null || true)"
+        existing="$(command -v oh-my-posh)"
+    elif [[ -x "$HOME/bin/oh-my-posh" ]]; then
+        existing="$HOME/bin/oh-my-posh"
+    elif [[ -x "$HOME/.local/bin/oh-my-posh" ]]; then
+        existing="$HOME/.local/bin/oh-my-posh"
     fi
+    # Replace it wherever it already lives, so an install in ~/bin doesn't end
+    # up shadowed by a second copy in ~/.local/bin.
+    [[ -n "$existing" ]] && install_dir="$(dirname "$existing")"
+
+    # The guard compares the installed *version*, not mere existence. A
+    # presence-only check would make every future release a silent no-op,
+    # which is how an install drifts years behind while looking healthy.
+    local current=""
+    [[ -n "$existing" ]] && current="$("$existing" --version 2>/dev/null || true)"
     if [[ "v$current" == "$version" ]]; then
         printf '   [=] oh-my-posh %s already installed\n' "$current"
         return 0
     fi
 
-    # Mirror oh-my-posh's own installer precedence: ~/bin if you already have
-    # one, otherwise ~/.local/bin. The .zshrc this script deploys puts both on
-    # PATH, so either works.
-    local install_dir="$HOME/.local/bin"
-    [[ -d "$HOME/bin" ]] && install_dir="$HOME/bin"
     mkdir -p "$install_dir"
 
     local asset="posh-linux-${arch}"
