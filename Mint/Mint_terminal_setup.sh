@@ -155,6 +155,80 @@ deploy_file() {
     printf '   [+] deployed %s\n' "$dest"
 }
 
+# Installs lsd, falling back to the vendor's own .deb when apt can't provide it.
+#
+# Why this is special-cased only on Mint: lsd is in Ubuntu 24.04's archive
+# (Mint 22) but is NOT in 22.04's (Mint 21.x). That isn't a guess - a real
+# 22.04 container can't resolve `apt-get install lsd` at all, while every
+# other package this script installs resolves fine. Debian has it, so Kali
+# doesn't need this. Since the l/la/lla/lt aliases in .zshrc all depend on
+# lsd, the alternative was leaving Mint 21 users with four broken aliases and
+# a setup run that failed halfway.
+#
+# Being straight about the trust level, because it's lower than everything
+# else in this script: lsd publishes no checksums.txt, no .sig, nothing - only
+# the .deb files themselves (checked against its GitHub releases API). So
+# unlike the oh-my-posh download below, this can't be checksum-verified
+# before install. It's a first-party artifact fetched over TLS from the
+# project's own release, and that is the whole of the guarantee. If you'd
+# rather not take it, drop the fallback and lose the four aliases on Mint 21.
+install_lsd() {
+    local status
+    status="$(dpkg-query -W -f='${Status}' lsd 2>/dev/null || true)"
+    if [[ "$status" == "install ok installed" ]]; then
+        printf '   [=] lsd already installed\n'
+        return 0
+    fi
+
+    # Prefer apt wherever it's actually available - that's the maintained,
+    # archive-signed route, and on Mint 22+ it just works.
+    local candidate
+    candidate="$(apt-cache policy lsd 2>/dev/null | awk '/Candidate:/ { print $2 }')"
+    if [[ -n "$candidate" && "$candidate" != "(none)" ]]; then
+        printf '   [+] installing lsd %s (apt)\n' "$candidate"
+        sudo apt-get install -y lsd
+        return 0
+    fi
+
+    printf '   [!] lsd is not in this release'"'"'s archive (expected on Mint 21.x / Ubuntu 22.04)\n'
+
+    local arch
+    case "$(dpkg --print-architecture)" in
+        amd64) arch="amd64" ;;
+        arm64) arch="arm64" ;;
+        i386)  arch="i686"  ;;
+        *)
+            printf ' [x] lsd publishes no .deb for %s - skipping it.\n' "$(dpkg --print-architecture)" >&2
+            printf ' [x] The l/la/lla/lt aliases will not work until you install lsd yourself.\n' >&2
+            return 1
+            ;;
+    esac
+
+    # Note the lack of `exit` in the awk program, which is not an oversight.
+    # `curl ... | awk '/x/ { print; exit }'` makes awk close the pipe as soon as
+    # it matches, curl then fails writing to it with error 23, and `set -o
+    # pipefail` turns that into a failed run. This is the same early-exit pipe
+    # race shellcheck reports as SC2337 for `grep -q`, except nothing warns
+    # about the awk spelling of it. So: match once, keep reading to EOF.
+    local tag
+    tag="$(curl "${CURL_OPTS[@]}" https://api.github.com/repos/lsd-rs/lsd/releases/latest \
+           | awk -F'"' '/"tag_name":/ && !seen { print $4; seen = 1 }')"
+    if [[ -z "$tag" ]]; then
+        printf ' [x] Could not resolve the latest lsd release.\n' >&2
+        return 1
+    fi
+
+    # The tag carries a leading "v" but the .deb filename doesn't.
+    local deb="lsd_${tag#v}_${arch}.deb"
+    printf '   [+] installing lsd %s (vendor .deb)\n' "${tag#v}"
+    curl "${CURL_OPTS[@]}" -o "$TMP_DIR/$deb" \
+        "https://github.com/lsd-rs/lsd/releases/download/${tag}/${deb}"
+
+    # apt-get rather than `dpkg -i` so dependencies get resolved instead of
+    # leaving a half-configured package behind.
+    sudo apt-get install -y "$TMP_DIR/$deb"
+}
+
 # Every fetch below goes through these. Defined once and expanded at each call
 # site so there's one place to change the retry policy. -f matters more than it
 # looks: without it curl happily writes an HTML error page to disk and exits 0,
@@ -300,8 +374,9 @@ apt_install zoxide
 apt_install tree
 
 # Powers the l/la/lla/lt aliases set up below - a colorful, icon-rich ls
-# replacement (https://github.com/lsd-rs/lsd)
-apt_install lsd
+# replacement (https://github.com/lsd-rs/lsd). Not a plain apt_install: see
+# install_lsd() above for why Mint needs a fallback and Kali doesn't.
+install_lsd
 
 # gawk is required by the shared Oh My Posh VPN-IP / wifi-signal segment scripts
 apt_install gawk
