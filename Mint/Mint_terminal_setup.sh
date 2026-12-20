@@ -358,7 +358,25 @@ section "Oh My Posh"
 install_oh_my_posh
 
 section "FiraCode Nerd Font Mono"
-oh-my-posh font install FiraCode
+# Only installed when it's actually missing. `oh-my-posh font install`
+# re-downloads the entire Nerd Font archive every time it runs, which is a lot
+# of bandwidth for a font that changes maybe twice a year. fc-list is the
+# authoritative check - it reports what fontconfig can really see, rather than
+# whether some directory happens to exist.
+#
+# Captured into a variable instead of piped into grep -q: under `set -o
+# pipefail` that pipeline is a race (shellcheck SC2337).
+if command -v fc-list >/dev/null 2>&1; then
+    FONT_FAMILIES="$(fc-list : family 2>/dev/null || true)"
+else
+    FONT_FAMILIES=""
+fi
+if [[ "$FONT_FAMILIES" == *"FiraCode Nerd Font Mono"* ]]; then
+    printf '   [=] FiraCode Nerd Font Mono already installed\n'
+else
+    printf '   [+] installing FiraCode Nerd Font Mono\n'
+    oh-my-posh font install FiraCode
+fi
 
 # --- Deploy the shared prompt config + its helper scripts --------------------
 section "Shared Oh My Posh config"
